@@ -4616,31 +4616,37 @@ td.wk{font-size:.82rem;color:var(--p)}
     '<input type="text" id="gate-in" autocomplete="name" placeholder="예: 홍길동" aria-label="이름" maxlength="30">' +
     (SITEW ? '<input type="tel" id="gate-phone" inputmode="tel" autocomplete="tel" placeholder="휴대폰 번호 010-0000-0000' + (PHONEREQ ? '' : ' (선택)') + '" aria-label="휴대폰 번호" maxlength="13">' +
       '<label class="gate-ok"><input type="checkbox" id="gate-ok"> 강의 알림 문자 수신에 동의해요</label>' +
-      '<small class="muted">번호는 교육 담당자만 보고, 강의 알림에만 써요.</small><p class="gate-err" aria-live="polite"></p>' : '') +
-    '<button type="submit" class="btn" disabled>시작하기</button></form>';
+      '<small class="muted">번호는 교육 담당자만 보고, 강의 알림에만 써요.</small>' : '') + '<p class="gate-err" aria-live="polite"></p>' +
+    '<button type="submit" class="btn">시작하기</button></form>';
   document.body.appendChild(gate);
   const gateIn = gate.querySelector('#gate-in'), gateBtn = gate.querySelector('button[type=submit]');
   const gPhone = gate.querySelector('#gate-phone'), gOk = gate.querySelector('#gate-ok'), gErr = gate.querySelector('.gate-err');
   const phoneOk = v => /^01[016789]\d{7,8}$/.test(String(v || '').replace(/\D/g, ''));
   const noPhone = () => !PHONEREQ && !String(gPhone ? gPhone.value : '').trim();   // 번호 선택일 때 비워 둠
   const gateValid = () => gateIn.value.trim().length >= 2 && (!SITEW || noPhone() || (phoneOk(gPhone.value) && gOk.checked));
-  [gateIn, gPhone].forEach(x => x && x.addEventListener('input', () => { gateBtn.disabled = !gateValid(); }));
-  if (gOk) gOk.addEventListener('change', () => { gateBtn.disabled = !gateValid(); });
+  // 시작 버튼은 늘 눌린다. 휴대폰 한글 자판은 마지막 글자를 다 쓰기 전(조합 중)에는 칸 값에 넣지 않아서,
+  // 버튼을 막아 두면 "이름을 적었는데 안 눌린다"(다른 칸을 눌러야 풀림)가 된다. 누른 뒤에 빠진 것을 알려 준다.
+  const gateWhy = () => gateIn.value.trim().length < 2 ? '이름을 두 글자 이상 적어 주세요.'
+    : !SITEW || noPhone() ? '' : !phoneOk(gPhone.value) ? '휴대폰 번호를 확인해 주세요. 예: 010-1234-5678 (번호는 비워 둬도 돼요)'
+    : !gOk.checked ? '번호를 적었으면 알림 문자 수신 동의에 체크해 주세요. (번호는 비워 둬도 돼요)' : '';
+  [gateIn, gPhone, gOk].forEach(x => x && ['input', 'change', 'compositionend'].forEach(ev => x.addEventListener(ev, () => { gErr.textContent = ''; })));
   const closeGate = () => { gate.hidden = true; document.body.classList.remove('gated'); };
-  gate.querySelector('form').addEventListener('submit', e => { e.preventDefault(); if (!gateValid()) return;
+  gate.querySelector('form').addEventListener('submit', e => { e.preventDefault();
+    if (document.activeElement && document.activeElement.blur && document.activeElement !== gateBtn) document.activeElement.blur();   // 조합 중인 글자 확정
+    if (!gateValid()) { gErr.textContent = gateWhy(); return; }
     setName(gateIn.value);
     if (!SITEW) return closeGate();
     if (noPhone()) { save(); return closeGate(); }
     gateBtn.disabled = true; gateBtn.textContent = '등록하는 중…'; gErr.textContent = '';
     window.__subscribe(gPhone.value, true).then(j => {
-      gateBtn.textContent = '시작하기'; gateBtn.disabled = !gateValid();
+      gateBtn.textContent = '시작하기'; gateBtn.disabled = false;
       if (j && j.ok) { save(); closeGate(); return; }            // save(): 옛 서버가 기록 줄을 덮어썼을 때를 대비해 바로 다시 보낸다
       gErr.textContent = j && j.error === 'phone' ? '휴대폰 번호를 확인해 주세요. 예: 010-1234-5678' : '등록하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.';
     });
   });
   function openGate(suggest) { if (suggest && !gateIn.value) gateIn.value = suggest;
     if (!gateIn.value && myName) gateIn.value = myName;
-    gateBtn.disabled = !gateValid();
+    gateBtn.disabled = false; gErr.textContent = '';
     gate.hidden = false; document.body.classList.add('gated');
     setTimeout(() => (gateIn.value && gPhone ? gPhone : gateIn).focus(), 50); }
   function copyResult(btn) {
